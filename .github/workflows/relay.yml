@@ -1,0 +1,34 @@
+name: relay
+on:
+  workflow_dispatch:
+    inputs:
+      batch:
+        description: batch id
+        required: false
+        default: default
+permissions:
+  contents: write
+concurrency:
+  group: relay-single
+  cancel-in-progress: false
+jobs:
+  relay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: run relay
+        env:
+          BATCH: ${{ inputs.batch }}
+        run: bash relay.sh
+      - name: commit results
+        run: |
+          git config user.name "relay-runner"
+          git config user.email "relay-runner@users.noreply.github.com"
+          git add -A result.json latest_done.json results || true
+          git commit -m "relay ${BATCH}" || true
+          for i in 1 2 3; do
+            git pull --rebase --autostash >/dev/null 2>&1 || true
+            git push >/dev/null 2>&1 && break
+            sleep 3
+          done
