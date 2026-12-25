@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# Reads jobs.json from repo root; executes sequentially with curl; writes result.json + results/<batch>.json
+set -u
+BATCH="${BATCH:-default}"
+mkdir -p results
+python3 - "$BATCH" <<'PY'
+import json, base64, subprocess, os, sys, time, tempfile
+batch = sys.argv[1]
+def run(cmd, t=15):
+    try:
+        p = subprocess.run(cmd, capture_output=True, timeout=t)
+        return p.stdout.decode("utf-8","replace").strip()
+    except Exception as e:
+        return ""
+ip = run(["curl","-sS","-m","10","https://api.ipify.org"], 15) or "unknown"
+try:
+    raw = json.load(open("jobs.json"))
+except Exception as e:
+    raw = []
+jobs = raw.get("jobs", []) if isinstance(raw, dict) else raw
+res = {"batch": batch, "runner_ip": ip, "ts": int(time.time()), "count": len(jobs), "results": []}
+for j in jobs:
+    seq = j.get("seq")
+    url = j["url"]
+    method = j.get("method","GET").upper()
+    hdrs = j.get("headers") or {}
+    body_b64 = j.get("body_b64")
+    timeout = int(j.get("timeout", 20))
+    slp = int(j.get("sleep_ms", 0))
+    if slp: time.sleep(slp/1000.0)
+    max_body = int(j.get("max_body", 400000))
+    base = tempfile.mktemp(prefix="r_", dir="/tmp")
+    hpath, bpath, ipath = base+".hdr", base+".body", base+".in"
+    cmd = ["curl","-sS","-k","-m",str(timeout),"-X",method,"-D",hpath,"-o",bpath,
+           "-w","%{http_code}|%{url_effective}|%{remote_ip}|%{time_total}"]
+    if j.get("follow", True): cmd.append("-L")
+    if j.get("compressed", True): cmd.append("--compressed")
+    for k,v in hdrs.items(): cmd += ["-H", f"{k}: {v}"]
+    if body_b64 is not None:
+        data = base64.b64decode(body_b64)
+        open(ipath,"wb").write(data)
+        cmd += ["--data-binary", "@"+ipath]
+    cmd.append(url)
+    t0 = time.time()
+    err = ""
+    out = ""
+    try:
+        p = subprocess.run(cmd, capture_output=True, timeout=timeout+15)
+        out = p.stdout.decode("utf-8","replace").strip()
+        err = p.stderr.decode("utf-8","replace").strip()[-300:]
+    except Exception as e:
+        err = "EXC " + str(e)
+    parts = (out.split("|") + ["","","",""])[:4]
+    code,eff,rpip,tt = parts
+    hdr = open(hpath,"rb").read(20000).decode("utf-8","replace") if os.path.exists(hpath) else ""
+    body = open(bpath,"rb").read() if os.path.exists(bpath) else b""
+    r = {"seq": seq, "http_code": code, "effective_url": eff, "remote_ip": rpip,
+         "time_total": tt, "elapsed": round(time.time()-t0,2), "err": err,
+         "hdr": hdr, "body_len": len(body)}
+    if len(body) > max_body:
+        r["body_truncated"] = True
+        body = body[:max_body]
+    r["body_b64"] = base64.b64encode(body).decode()
+    res["results"].append(r)
+    for f in (hpath,bpath,ipath):
+        try: os.remove(f)
+        except Exception: pass
+open("result.json","w").write(json.dumps(res, ensure_ascii=False))
+open(os.path.join("results", batch + ".json"),"w").write(json.dumps(res, ensure_ascii=False))
+open("latest_done.json","w").write(json.dumps({"batch":batch,"ts":res["ts"],"runner_ip":ip,"count":len(jobs)}))
+print("DONE batch=%s ip=%s jobs=%d" % (batch, ip, len(jobs)))
+PY
