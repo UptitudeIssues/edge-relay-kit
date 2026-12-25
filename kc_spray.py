@@ -26,7 +26,7 @@ def bootstrap(jar, realm, client_id, redirect_uri, pkce, verifier):
     out,err=curl(['-c',jar,'-o','-',url])
     return get_action(out)
 def main():
-    cfg=json.load(open('jobs.json'))
+    cfg=json.load(open(os.environ.get('JOBS_FILE','jobs.json')))
     batch=cfg.get('batch') or os.environ.get('BATCH','default')
     realm=cfg.get('realm','master'); client_id=cfg['client_id']; redirect_uri=cfg['redirect_uri']
     pkce=bool(cfg.get('pkce')); sleep_rng=cfg.get('sleep',[2.0,4.5]); conc=int(cfg.get('concurrency',4))
