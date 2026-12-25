@@ -42,6 +42,16 @@ for j in jobs:
     if j.get("jar"):
         jf = "/tmp/.jar_" + "".join(c if c.isalnum() else "_" for c in j["jar"])
         cmd += ["-b", jf, "-c", jf]
+    if j.get("csrf_from_jar"):
+        try:
+            jf = "/tmp/.jar_" + "".join(c if c.isalnum() else "_" for c in j["jar"])
+            cv = ""
+            for ln in open(jf, encoding="utf-8", errors="replace"):
+                pp = ln.rstrip("\n").split("\t")
+                if len(pp) >= 7 and pp[5] == j["csrf_from_jar"]:
+                    cv = pp[6]
+            if cv: cmd += ["-H", "X-CSRFToken: " + cv]
+        except Exception: pass
     for k,v in hdrs.items(): cmd += ["-H", f"{k}: {v}"]
     if body_b64 is not None:
         data = base64.b64decode(body_b64); open(ipath,"wb").write(data)
