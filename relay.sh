@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
-# Reads jobs.json from repo root; executes sequentially with curl; writes result.json + results/<batch>.json
+# Entry: if jobs.json has mode=kc_spray -> run kc_spray.py; else run generic curl jobs.
 set -u
 BATCH="${BATCH:-default}"
 mkdir -p results
+if python3 -c "import json,sys; d=json.load(open('jobs.json')); sys.exit(0 if isinstance(d,dict) and d.get('mode')=='kc_spray' else 1)" 2>/dev/null; then
+  python3 kc_spray.py
+  exit 0
+fi
 python3 - "$BATCH" <<'PY'
 import json, base64, subprocess, os, sys, time, tempfile
 batch = sys.argv[1]
@@ -19,14 +23,11 @@ except Exception as e:
     raw = []
 jobs = raw.get("jobs", []) if isinstance(raw, dict) else raw
 res = {"batch": batch, "runner_ip": ip, "ts": int(time.time()), "count": len(jobs), "results": []}
+jars = {}
 for j in jobs:
-    seq = j.get("seq")
-    url = j["url"]
-    method = j.get("method","GET").upper()
-    hdrs = j.get("headers") or {}
-    body_b64 = j.get("body_b64")
-    timeout = int(j.get("timeout", 20))
-    slp = int(j.get("sleep_ms", 0))
+    seq = j.get("seq"); url = j["url"]; method = j.get("method","GET").upper()
+    hdrs = j.get("headers") or {}; body_b64 = j.get("body_b64")
+    timeout = int(j.get("timeout", 20)); slp = int(j.get("sleep_ms", 0))
     if slp: time.sleep(slp/1000.0)
     max_body = int(j.get("max_body", 400000))
     base = tempfile.mktemp(prefix="r_", dir="/tmp")
@@ -35,19 +36,18 @@ for j in jobs:
            "-w","%{http_code}|%{url_effective}|%{remote_ip}|%{time_total}"]
     if j.get("follow", True): cmd.append("-L")
     if j.get("compressed", True): cmd.append("--compressed")
+    if j.get("jar"):
+        jf = "/tmp/.jar_" + "".join(c if c.isalnum() else "_" for c in j["jar"])
+        cmd += ["-b", jf, "-c", jf]
     for k,v in hdrs.items(): cmd += ["-H", f"{k}: {v}"]
     if body_b64 is not None:
-        data = base64.b64decode(body_b64)
-        open(ipath,"wb").write(data)
+        data = base64.b64decode(body_b64); open(ipath,"wb").write(data)
         cmd += ["--data-binary", "@"+ipath]
     cmd.append(url)
-    t0 = time.time()
-    err = ""
-    out = ""
+    t0 = time.time(); err = ""; out = ""
     try:
         p = subprocess.run(cmd, capture_output=True, timeout=timeout+15)
-        out = p.stdout.decode("utf-8","replace").strip()
-        err = p.stderr.decode("utf-8","replace").strip()[-300:]
+        out = p.stdout.decode("utf-8","replace").strip(); err = p.stderr.decode("utf-8","replace").strip()[-300:]
     except Exception as e:
         err = "EXC " + str(e)
     parts = (out.split("|") + ["","","",""])[:4]
@@ -58,8 +58,7 @@ for j in jobs:
          "time_total": tt, "elapsed": round(time.time()-t0,2), "err": err,
          "hdr": hdr, "body_len": len(body)}
     if len(body) > max_body:
-        r["body_truncated"] = True
-        body = body[:max_body]
+        r["body_truncated"] = True; body = body[:max_body]
     r["body_b64"] = base64.b64encode(body).decode()
     res["results"].append(r)
     for f in (hpath,bpath,ipath):
