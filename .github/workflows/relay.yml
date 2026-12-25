@@ -9,7 +9,7 @@ on:
 permissions:
   contents: write
 concurrency:
-  group: relay-single
+  group: relay-${{ inputs.batch }}
   cancel-in-progress: false
 jobs:
   relay:
