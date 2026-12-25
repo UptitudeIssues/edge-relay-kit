@@ -3,7 +3,10 @@
 set -u
 BATCH="${BATCH:-default}"
 mkdir -p results
-if python3 -c "import json,sys; d=json.load(open('jobs.json')); sys.exit(0 if isinstance(d,dict) and d.get('mode')=='kc_spray' else 1)" 2>/dev/null; then
+JOBS_FILE="jobs.json"
+[ -f "jobs_${BATCH}.json" ] && JOBS_FILE="jobs_${BATCH}.json"
+export JOBS_FILE
+if python3 -c "import json,sys; d=json.load(open('$JOBS_FILE')); sys.exit(0 if isinstance(d,dict) and d.get('mode')=='kc_spray' else 1)" 2>/dev/null; then
   python3 kc_spray.py
   exit 0
 fi
@@ -18,7 +21,7 @@ def run(cmd, t=15):
         return ""
 ip = run(["curl","-sS","-m","10","https://api.ipify.org"], 15) or "unknown"
 try:
-    raw = json.load(open("jobs.json"))
+    raw = json.load(open(os.environ.get("JOBS_FILE","jobs.json")))
 except Exception as e:
     raw = []
 jobs = raw.get("jobs", []) if isinstance(raw, dict) else raw
