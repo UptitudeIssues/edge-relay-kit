@@ -25,10 +25,12 @@ jobs:
         run: |
           git config user.name "relay-runner"
           git config user.email "relay-runner@users.noreply.github.com"
-          git add -A result.json latest_done.json results || true
+          git add "results/${BATCH}.json" "results/${BATCH}.json" 2>/dev/null || true
+          git add "results/${BATCH}.json" 2>/dev/null || true
+          git add "jobs_${BATCH}.json" 2>/dev/null || true
           git commit -m "relay ${BATCH}" || true
-          for i in 1 2 3; do
-            git pull --rebase --autostash >/dev/null 2>&1 || true
+          for i in 1 2 3 4 5; do
+            git pull --rebase --autostash -X theirs >/dev/null 2>&1 || true
             git push >/dev/null 2>&1 && break
-            sleep 3
+            sleep 4
           done
