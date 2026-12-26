@@ -22,10 +22,11 @@ jobs:
           BATCH: ${{ inputs.batch }}
         run: bash relay.sh
       - name: commit results
+        env:
+          BATCH: ${{ inputs.batch }}
         run: |
           git config user.name "relay-runner"
           git config user.email "relay-runner@users.noreply.github.com"
-          git add "results/${BATCH}.json" "results/${BATCH}.json" 2>/dev/null || true
           git add "results/${BATCH}.json" 2>/dev/null || true
           git add "jobs_${BATCH}.json" 2>/dev/null || true
           git commit -m "relay ${BATCH}" || true
